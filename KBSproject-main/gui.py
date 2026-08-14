@@ -1,4 +1,4 @@
-# gui_pyside6.py
+# gui_pyside6.py - النسخة المعدلة بالكامل مع إصلاح زر الأمثلة
 
 import sys
 import json
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QPushButton, QTextEdit, QListWidget,
     QListWidgetItem, QSplitter, QFrame, QScrollArea, QStackedWidget,
     QMessageBox, QFileDialog, QMenuBar, QStatusBar, QToolBar,
-    QCheckBox, QComboBox, QGroupBox
+    QCheckBox, QComboBox, QGroupBox, QDialog, QDialogButtonBox
 )
 
 from nlp_processor import process_sentence_for_i3rab
@@ -65,11 +65,11 @@ class AnalysisWorker(QThread):
 
 
 # =====================================================================
-#  عنصر عرض الكلمة مع الإعراب
+#  عنصر عرض الكلمة مع الإعراب والجذر والوزن
 # =====================================================================
 
 class WordIrabWidget(QFrame):
-    """عرض كلمة مع إعرابها بشكل جميل"""
+    """عرض كلمة مع إعرابها وجذرها ووزنها الصرفي بشكل جميل"""
 
     def __init__(self, word_data, index):
         super().__init__()
@@ -113,6 +113,27 @@ class WordIrabWidget(QFrame):
             top_row.addWidget(diac_label)
 
         top_row.addStretch()
+
+        # معلومات صرفية إضافية: الجذر والوزن
+        root = word_data.get('root', 'na')
+        pattern = word_data.get('pattern', 'na')
+
+        if root != 'na' or pattern != 'na':
+            morph_info = []
+            if root != 'na':
+                morph_info.append(f"جذر: {root}")
+            if pattern != 'na':
+                morph_info.append(f"وزن: {pattern}")
+            morph_label = QLabel(" | ".join(morph_info))
+            morph_label.setStyleSheet(f"""
+                color: {DARK_THEME['text_secondary']}; 
+                font-size: 12px; 
+                background-color: rgba(255,255,255,0.05);
+                border-radius: 4px;
+                padding: 2px 8px;
+            """)
+            top_row.addWidget(morph_label)
+
         layout.addLayout(top_row)
 
         # الصف السفلي: الإعراب
@@ -144,6 +165,222 @@ class WordIrabWidget(QFrame):
             padding: 6px 10px;
         """)
         layout.addWidget(irab_label)
+
+
+# =====================================================================
+#  نافذة الأمثلة المخصصة
+# =====================================================================
+
+class ExamplesDialog(QDialog):
+    """نافذة منفصلة لعرض الأمثلة مع أزرار تفاعلية"""
+
+    example_selected = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("📚 الأمثلة الجاهزة - اختر جملة للتحليل")
+        self.setMinimumSize(700, 500)
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {DARK_THEME['bg_primary']};
+                color: {DARK_THEME['text_primary']};
+            }}
+            QPushButton {{
+                background-color: {DARK_THEME['bg_tertiary']};
+                color: {DARK_THEME['text_primary']};
+                border: 1px solid {DARK_THEME['border']};
+                border-radius: 8px;
+                padding: 10px 16px;
+                text-align: left;
+                font-size: 14px;
+            }}
+            QPushButton:hover {{
+                background-color: {DARK_THEME['bg_hover']};
+                border-color: {DARK_THEME['accent']};
+            }}
+            QPushButton:pressed {{
+                background-color: {DARK_THEME['accent']};
+                color: white;
+            }}
+            QLabel {{
+                color: {DARK_THEME['text_secondary']};
+                font-size: 14px;
+            }}
+            QScrollArea {{
+                border: none;
+                background-color: transparent;
+            }}
+        """)
+
+        self.parent = parent
+        self.init_ui()
+
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        layout.setContentsMargins(16, 16, 16, 16)
+
+        # العنوان
+        title_label = QLabel("📚 اختر جملة من الأمثلة التالية لتحليلها فوراً:")
+        title_label.setStyleSheet(f"font-size: 18px; font-weight: bold; color: {DARK_THEME['text_primary']};")
+        layout.addWidget(title_label)
+
+        subtitle_label = QLabel("اضغط على أي مثال لتحليله وعرض إعرابه في النافذة الرئيسية")
+        subtitle_label.setStyleSheet(f"color: {DARK_THEME['text_secondary']}; font-size: 13px;")
+        layout.addWidget(subtitle_label)
+
+        # منطقة السكرول للأمثلة
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("border: none; background-color: transparent;")
+
+        container = QWidget()
+        container_layout = QVBoxLayout(container)
+        container_layout.setSpacing(8)
+
+        # تعريف جميع الأمثلة مع تصنيفاتها
+        example_categories = [
+            ("🏷️ جمل اسمية وفعلية", [
+                "الاستاذ اسماعيل اسطوري",
+                "الجو جميل",
+                "الطالب يدرس"
+            ]),
+            ("🔤 الأفعال الخمسة", [
+                "الطالبان يكتبان الدرس",
+                "المعلمون يشرحون الدرس",
+                "أنت تكتبين الدرس",
+                "لن يكتبا الدرس",
+                "لم يكتبوا الدرس"
+            ]),
+            ("📝 كان وأخواتها", [
+                "كان الطالب مجتهداً",
+                "أصبح الجو جميلاً",
+                "مازال الطالب متفوقاً"
+            ]),
+            ("📝 إن وأخواتها", [
+                "إن الله غفور رحيم",
+                "كأن القمر منير",
+                "ليت الشباب يعود"
+            ]),
+            ("🔗 حروف الجر", [
+                "الكتاب على الطاولة",
+                "في البيت رجل",
+                "ذهبت إلى المدرسة"
+            ]),
+            ("🔗 التوابع (النعت والعطف)", [
+                "قرأت كتاباً مفيداً",
+                "البيت الكبير جميل",
+                "جاء محمد وسليم",
+                "أكلت التفاحة والبرتقالة"
+            ]),
+            ("🎯 المفعول به الثاني", [
+                "أعطى المعلم الطالب كتاباً",
+                "ظننت المادة سهلةً",
+                "جعلت الكتاب مرجعاً"
+            ]),
+            ("👤 الضمائر المنفصلة", [
+                "نحن نحب الوطن",
+                "إياك نعبد",
+                "أنت الاستاذ الرائع"
+            ]),
+            ("🔢 المثنى", [
+                "الطفلان مجتهدان",
+                "رأيت الطالبين في المدرسة",
+                "مررت بالفتاتين"
+            ]),
+            ("⚡ حروف الجزم والنصب", [
+                "لم يأكل الولد",
+                "لن يذهب الطالب",
+                "لما يشرب الطفل"
+            ]),
+
+
+            ("📚 جمل مركبة", [
+                "أكل الولد الخبز والتفاحة",
+                "جاء الطالب والاستاذ الى المدرسة بسرعة",
+                "الصف جميل وكبير",
+                "أكل أنس التفاحة والبرتقالة",
+                "لم يلعب الولد الكرة في الملعب ",
+                "قرأ الطالب الدرس والكتاب"
+            ]),
+            ("✍️ أفعال متعدية", [
+                "ظن الطالب الدرس سهلا",
+                "لم يجد الطفل اللعبة جميلة",
+            ]),
+        ]
+
+        for category, examples in example_categories:
+            # عنوان الفئة
+            cat_label = QLabel(category)
+            cat_label.setStyleSheet(f"""
+                color: {DARK_THEME['accent']}; 
+                font-size: 15px; 
+                font-weight: bold; 
+                margin-top: 12px;
+                padding: 4px 8px;
+                background-color: rgba(88, 166, 255, 0.08);
+                border-radius: 6px;
+            """)
+            container_layout.addWidget(cat_label)
+
+            # أزرار الأمثلة في صفوف
+            row_layout = QHBoxLayout()
+            row_layout.setSpacing(8)
+            row_layout.setContentsMargins(0, 4, 0, 4)
+
+            for example in examples:
+                btn = QPushButton(f"📝 {example}")
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {DARK_THEME['bg_tertiary']};
+                        color: {DARK_THEME['text_primary']};
+                        border: 1px solid {DARK_THEME['border']};
+                        border-radius: 8px;
+                        padding: 8px 14px;
+                        font-size: 13px;
+                        min-width: 150px;
+                    }}
+                    QPushButton:hover {{
+                        background-color: {DARK_THEME['bg_hover']};
+                        border-color: {DARK_THEME['accent']};
+                    }}
+                    QPushButton:pressed {{
+                        background-color: {DARK_THEME['accent']};
+                        color: white;
+                    }}
+                """)
+                btn.clicked.connect(lambda checked, e=example: self.select_example(e))
+                row_layout.addWidget(btn)
+
+            container_layout.addLayout(row_layout)
+
+        # زر الإغلاق
+        container_layout.addStretch()
+        close_btn = QPushButton("❌ إغلاق")
+        close_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {DARK_THEME['bg_tertiary']};
+                color: {DARK_THEME['text_secondary']};
+                border: 1px solid {DARK_THEME['border']};
+                border-radius: 8px;
+                padding: 10px 20px;
+                font-size: 14px;
+                margin-top: 12px;
+            }}
+            QPushButton:hover {{
+                background-color: {DARK_THEME['bg_hover']};
+            }}
+        """)
+        close_btn.clicked.connect(self.accept)
+        container_layout.addWidget(close_btn)
+
+        scroll.setWidget(container)
+        layout.addWidget(scroll)
+
+    def select_example(self, example):
+        """عند اختيار مثال، إرساله إلى النافذة الرئيسية وإغلاق النافذة"""
+        self.example_selected.emit(example)
+        self.accept()
 
 
 # =====================================================================
@@ -723,14 +960,21 @@ class MainWindow(QMainWindow):
             widget = self.results_layout.itemAt(i).widget()
             if isinstance(widget, WordIrabWidget):
                 # استخراج النص من الـ widget
-                for child in widget.findChildren(QLabel):
-                    text = child.text()
-                    if text and not text.startswith("[") and not text.endswith("."):
-                        if not child.styleSheet().strip():  # الكلمة
-                            continue
-                lines.append(f"الكلمة: {widget.findChildren(QLabel)[1].text()}")
-                lines.append(f"  الإعراب: {widget.findChildren(QLabel)[3].text()}")
-                lines.append("")
+                children = widget.findChildren(QLabel)
+                if len(children) >= 3:
+                    word = children[1].text()
+                    irab = children[2].text() if len(children) > 2 else ""
+                    # التحقق من وجود معلومات صرفية (قد تكون في child[0] أو child[1])
+                    morph = ""
+                    for child in children:
+                        if 'جذر' in child.text() or 'وزن' in child.text():
+                            morph = child.text()
+                            break
+                    lines.append(f"الكلمة: {word}")
+                    if morph:
+                        lines.append(f"  الصرف: {morph}")
+                    lines.append(f"  الإعراب: {irab}")
+                    lines.append("")
 
         return "\n".join(lines)
 
@@ -798,42 +1042,14 @@ class MainWindow(QMainWindow):
             pass
 
     def show_examples(self):
-        """عرض أمثلة"""
-        examples = [
-            "أكل الولد الخبز والتفاحة",
-            "محمد لاعب",
-            "جاء محمد وسليم",
-            "باب البيت كبير",
-            "كتاب الطالب مفيد",
-            "أكل أنس التفاحة والبرتقالة",
-            "السماء صافية",
-            "في البيت رجل",
-            "الكتاب على الطاولة",
-            "لعب الولد الكرة",
-            "المدرسة كبيرة وجميلة",
-            "قرأ الطالب الدرس"
-        ]
-
-        # نافذة منبثقة
-        dialog = QMessageBox(self)
-        dialog.setWindowTitle("📚 أمثلة للتحليل")
-        dialog.setIcon(QMessageBox.Information)
-        dialog.setStyleSheet(f"background-color: {DARK_THEME['bg_secondary']}; color: {DARK_THEME['text_primary']};")
-
-        text = "\n".join([f"• {ex}" for ex in examples])
-        dialog.setText(f"اختر جملة من الأمثلة التالية:\n\n{text}")
-
-        # أزرار الأمثلة
-        for i, example in enumerate(examples[:8]):  # حد أقصى 8 أزرار
-            btn = dialog.addButton(f"📝 {example[:20]}...", QMessageBox.ActionRole)
-            btn.clicked.connect(lambda checked, e=example: self.set_input_text(e))
-
-        dialog.addButton("إغلاق", QMessageBox.RejectRole)
+        """عرض نافذة الأمثلة الجاهزة"""
+        dialog = ExamplesDialog(self)
+        dialog.example_selected.connect(self.on_example_selected)
         dialog.exec()
 
-    def set_input_text(self, text):
-        """تعيين نص في حقل الإدخال"""
-        self.input_entry.setText(text)
+    def on_example_selected(self, example):
+        """عند اختيار مثال من نافذة الأمثلة"""
+        self.input_entry.setText(example)
         self.analyze_sentence()
 
     def show_about(self):
@@ -849,10 +1065,18 @@ class MainWindow(QMainWindow):
             <ul>
                 <li>إعراب الأفعال (ماضٍ، مضارع، أمر)</li>
                 <li>إعراب الأسماء (فاعل، مفعول به، مبتدأ، خبر)</li>
+                <li>الأفعال الخمسة (ثبوت النون / حذف النون)</li>
+                <li>المفعول به الأول والثاني</li>
+                <li>النواسخ (كان وأخواتها، إن وأخواتها)</li>
+                <li>دعم صيغ "ما زال" و "مازال"</li>
+                <li>الضمائر المنفصلة والمتصلة</li>
                 <li>حروف الجر المنفصلة والمتصلة</li>
                 <li>النعت يتبع المنعوت</li>
                 <li>المعطوف والمضاف إليه</li>
+                <li>المثنى مع علامات إعراب خاصة</li>
+                <li>عرض الجذر والوزن الصرفي</li>
                 <li>سجل تحليلات سابقة</li>
+                <li>أمثلة جاهزة تغطي جميع الحالات</li>
             </ul>
             <br>
             <p><b>المكتبات المستخدمة:</b></p>
